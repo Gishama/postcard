@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Моя 2D параллакс-открытка</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #070b14; display: flex; align-items: center; justify-content: center; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    .postcard { position: relative; width: min(96vw, calc(96vh * (1800 / 1100))); aspect-ratio: 1800 / 1100; background: #0f172a; border-radius: 20px; overflow: hidden; box-shadow: 0 28px 80px rgba(0, 0, 0, 0.72); user-select: none; }
+    .layer { position: absolute; left: 50%; top: 50%; will-change: transform; transform-origin: center center; }
+    .layer img { display: block; max-width: none; pointer-events: none; }
+    .hotspot { position: absolute; left: 50%; top: 50%; will-change: transform; transform-origin: center center; border-radius: 14px; cursor: pointer; display: flex; align-items: center; justify-content: center; z-index: 35; }
+    .hotspot.has-badge { background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.35); backdrop-filter: blur(4px); animation: hsPulse 2.4s infinite ease-in-out; }
+    @keyframes hsPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.45); } 50% { box-shadow: 0 0 0 8px rgba(251, 191, 36, 0); } }
+    @keyframes animPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.14); } }
+    @keyframes animBounce { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-22px); } 70% { transform: translateY(-8px); } }
+    @keyframes animWobble { 0%, 100% { transform: rotate(0deg); } 25% { transform: rotate(-6deg); } 75% { transform: rotate(6deg); } }
+    @keyframes animSpin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    @keyframes animFloat { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-12px); } }
+    .anim-pulse img { animation: animPulse 1.1s ease-in-out infinite; }
+    .anim-bounce img { animation: animBounce 0.9s ease-in-out infinite; }
+    .anim-wobble img { animation: animWobble 0.8s ease-in-out infinite; }
+    .anim-spin img { animation: animSpin 4s linear infinite; }
+    .anim-float img { animation: animFloat 2.2s ease-in-out infinite; }
+    .popup-banner { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); max-width: 85%; padding: 10px 16px; border-radius: 16px; background: rgba(15, 23, 42, 0.88); border: 1px solid rgba(251, 191, 36, 0.5); color: #fff; font-size: 13px; z-index: 60; display: none; align-items: center; gap: 10px; backdrop-filter: blur(8px); }
+    .player-box { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); width: 96%; max-width: 460px; padding: 8px; border-radius: 28px; background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(129, 140, 248, 0.45); color: #fff; z-index: 65; display: none; flex-direction: column; gap: 6px; backdrop-filter: blur(12px); box-shadow: 0 20px 50px rgba(0,0,0,0.65); }
+    .player-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 6px; }
+    .player-drag { cursor: grab; user-select: none; }
+    .player-drag:active { cursor: grabbing; }
+    .player-btn { border: none; border-radius: 8px; background: transparent; color: #94a3b8; padding: 2px 6px; cursor: pointer; font-size: 12px; }
+    .player-btn:hover { color: #fff; background: rgba(255,255,255,0.08); }
+    .vignette { position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 80px rgba(0, 0, 0, 0.45); opacity: 1; z-index: 50; }
+    .sound-btn { position: absolute; top: 14px; right: 14px; z-index: 55; padding: 7px 12px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.25); background: rgba(15, 23, 42, 0.72); color: #f8fafc; font-size: 12px; cursor: pointer; backdrop-filter: blur(6px); display: inline-flex; align-items: center; gap: 6px; }
+  </style>
+</head>
+<body>
+  <div class="postcard" id="card">
+    <div id="stage"></div>
+    <div id="hotspotsStage"></div>
+    <div class="popup-banner" id="popupBanner"><span id="popupText"></span><button type="button" id="closePopup" style="background:none;border:none;color:#94a3b8;cursor:pointer;">✕</button></div>
+    <div class="player-box" id="playerBox">
+      <div class="player-row player-drag" id="plDragHandle" title="Потяните, чтобы переместить"><span style="font-size:11px;color:#cbd5e1;">🎵 Аудиоплеер</span><button type="button" id="plClose" title="Закрыть" class="player-btn">✕</button></div>
+      <iframe style="border-radius: 24px" src="https://untitled.stream/embed/qTKndyCq6VcL" width="100%" height="344" allowFullScreen="" allow="picture-in-picture" frameborder="0" loading="lazy"></iframe>
+    </div>
+    <div class="vignette"></div>
+    <button class="sound-btn" id="soundBtn" type="button">🔇 Включить звук</button>
+  </div>
+  <script>
+    const DATA = {"settings":{"baseWidth":1800,"baseHeight":1100,"bgColor":"#0f172a","intensity":45,"smoothness":0.5,"invert":false,"autoCenter":true,"vignette":true,"audioSource":"custom","audioVolume":60,"customAudioSrc":"media/01_king_of_the_christmas-fireplace-loop-original-noise-178209.mp3","customAudioName":"king_of_the_christmas-fireplace-loop-original-noise-178209.mp3","embedSrc":"https://untitled.stream/embed/qTKndyCq6VcL","playerWidth":460},"layers":[{"id":"id_cm6f7glumwjj7s9i","name":"1","src":"media/02_1.png","x":187,"y":-8,"depth":-17,"scale":100,"opacity":100,"opacityPulse":false,"opacityMin":25,"opacityMax":100,"opacityDuration":3,"visible":true},{"id":"id_moe97u5hmwjj7s7c","name":"2","src":"media/03_2.png","x":196,"y":-24,"depth":-36,"scale":100,"opacity":100,"opacityPulse":false,"opacityMin":25,"opacityMax":100,"opacityDuration":3,"visible":true},{"id":"id_a0vad7ecmwose8o0","name":"фейерверки оюрезанные","src":"media/04_фейерверки_оюрезанные.gif","x":583,"y":-252,"depth":-17,"scale":130,"opacity":100,"opacityPulse":false,"opacityMin":25,"opacityMax":100,"opacityDuration":3,"visible":false},{"id":"id_i2bk73tamwonyyeb","name":"09812348b5c15242e852d131976d5968","src":"media/05_09812348b5c15242e852d131976d5968.gif","x":604,"y":-110,"depth":-15,"scale":148,"opacity":100,"opacityPulse":false,"opacityMin":25,"opacityMax":100,"opacityDuration":3,"visible":false},{"id":"id_kyit7pocmwlywk2x","name":"Уютный новогодний вечер у камина","src":"media/06_Уютный_новогодний_вечер_у_камина.png","x":-67,"y":-3,"depth":0,"scale":116,"opacity":100,"opacityPulse":false,"opacityMin":25,"opacityMax":100,"opacityDuration":3,"visible":true},{"id":"id_0hnx27i1mww8i57n","name":"Уютное фиолетовое кресло с лапкой","src":"media/07_Уютное_фиолетовое_кресло_с_лапкой.png","x":636,"y":331,"depth":6,"scale":39,"opacity":100,"opacityPulse":false,"opacityMin":25,"opacityMax":100,"opacityDuration":3,"visible":true},{"id":"id_nivglhqjmww86fhf","name":"Спящий котёнок в наушниках на коврике","src":"media/08_Спящий_котёнок_в_наушниках_на_коврике.png","x":-123,"y":461,"depth":6,"scale":18,"opacity":100,"opacityPulse":false,"opacityMin":25,"opacityMax":100,"opacityDuration":3,"visible":true},{"id":"id_uyfsk4l6mwxs3c08","name":"Сонный кот в наушниках на коврике","src":"media/09_Сонный_кот_в_наушниках_на_коврике.png","x":-123,"y":462,"depth":6,"scale":18,"opacity":100,"opacityPulse":false,"opacityMin":25,"opacityMax":100,"opacityDuration":3,"visible":false},{"id":"id_8s5klyp9mwwc0xjs","name":"Неоновый гранёный котик на белом фоне","src":"media/10_Неоновый_гранёный_котик_на_белом_фоне.png","x":652,"y":66,"depth":6,"scale":17,"opacity":100,"opacityPulse":false,"opacityMin":25,"opacityMax":100,"opacityDuration":3,"visible":true},{"id":"id_hxt6mnzmmwxrsmqb","name":"Фиолетовый низкополигональный кот анфас влево","src":"media/11_Фиолетовый_низкополигональный_кот_анфас_влево.png","x":648,"y":66,"depth":6,"scale":17,"opacity":100,"opacityPulse":false,"opacityMin":25,"opacityMax":100,"opacityDuration":3,"visible":false},{"id":"id_9bejmafsmx0fdjml","name":"Неоновый полигональный котёнок","src":"media/12_Неоновый_полигональный_котёнок.png","x":647,"y":64,"depth":6,"scale":17,"opacity":100,"opacityPulse":false,"opacityMin":25,"opacityMax":100,"opacityDuration":3,"visible":false},{"id":"id_qgr02yp8mwold7xz","name":"Готическая чиби-девушка с ноутбуком(1)","src":"media/13_Готическая_чиби-девушка_с_ноутбуком_1.png","x":300,"y":318,"depth":6,"scale":30,"opacity":100,"opacityPulse":false,"opacityMin":25,"opacityMax":100,"opacityDuration":3,"visible":true},{"id":"id_15yxam9smwolcs3o","name":"Чиби-кошечка с ноутбуком(2)","src":"media/14_Чиби-кошечка_с_ноутбуком_2.png","x":295,"y":311,"depth":6,"scale":30,"opacity":100,"opacityPulse":false,"opacityMin":25,"opacityMax":100,"opacityDuration":3,"visible":false},{"id":"id_d4oaif1p_mxabgmld","name":"Злая чиби-девушка с ноутбуком","src":"media/15_Злая_чиби-девушка_с_ноутбуком.png","x":298,"y":319,"depth":6,"scale":30,"opacity":100,"opacityPulse":false,"opacityMin":25,"opacityMax":100,"opacityDuration":3,"visible":false},{"id":"id_9s8vuhammwos3a2n","name":"мерцание экрана","src":"media/16_мерцание_экрана.png","x":308,"y":357,"depth":6,"scale":30,"opacity":100,"opacityPulse":true,"opacityMin":50,"opacityMax":100,"opacityDuration":3,"visible":true},{"id":"id_h1701htzmwosp2hu","name":"мерцание камина","src":"media/17_мерцание_камина.png","x":-35,"y":277,"depth":-2,"scale":167,"opacity":100,"opacityPulse":true,"opacityMin":50,"opacityMax":80,"opacityDuration":3,"visible":true},{"id":"id_3ugcwdrmmwjjft1y","name":"fire-minecraft (1)","src":"media/18_fire-minecraft_1.gif","x":-34,"y":294,"depth":0,"scale":89,"opacity":100,"opacityPulse":false,"opacityMin":25,"opacityMax":100,"opacityDuration":3,"visible":true},{"id":"id_j17dznvcmwotqn4l","name":"огни елки","src":"media/19_огни_елки.png","x":-584,"y":13,"depth":47,"scale":102,"opacity":100,"opacityPulse":true,"opacityMin":25,"opacityMax":90,"opacityDuration":5,"visible":true},{"id":"id_dkbnus78mwlyyb58","name":"Фиолетовая рождественская ёлка с огнями и звёздами2","src":"media/20_Фиолетовая_рождественская_ёлка_с_огнями_и_звёздами2.png","x":-614,"y":-37,"depth":47,"scale":88,"opacity":100,"opacityPulse":false,"opacityMin":25,"opacityMax":100,"opacityDuration":3,"visible":true},{"id":"id_j1k2rbvdmwmfzcig","name":"56745383418da151b66638c5","src":"media/21_56745383418da151b66638c5.png","x":146,"y":-31,"depth":0,"scale":100,"opacity":100,"opacityPulse":false,"opacityMin":25,"opacityMax":100,"opacityDuration":3,"visible":true},{"id":"id_i4spxum2mwonlav6","name":"Gemini_Generated_Image_88jaej88jaej88ja","src":"media/22_Gemini_Generated_Image_88jaej88jaej88ja.png","x":-176,"y":-27,"depth":0,"scale":21,"opacity":100,"opacityPulse":false,"opacityMin":25,"opacityMax":100,"opacityDuration":3,"visible":true},{"id":"id_d99yu4xfmwoo119q","name":"2411815","src":"media/23_2411815.png","x":325,"y":-396,"depth":-2,"scale":41,"opacity":100,"opacityPulse":false,"opacityMin":25,"opacityMax":100,"opacityDuration":3,"visible":true}],"hotspots":[{"id":"id_k2owrl6pmwmfu2fk","label":"фейрверк","x":151,"y":-30,"w":55,"h":120,"depth":0,"action":"show_layer_and_sound","sfxType":"custom_sfx","customSfxSrc":"media/24_dragon-studio-fireworks-12-419031.mp3","customSfxName":"dragon-studio-fireworks-12-419031.mp3","targetLayerId":"id_mdhxdvzymwmft0dy","duration":9,"infinite":false,"animType":"pulse","message":"Волшебный сюрприз! ✨","showBadge":false,"batchLayerActions":{},"targetLayerIds":["id_mdhxdvzymwmft0dy","id_15yxam9smwolcs3o","id_mvi62hdwmwolpt57","id_a0vad7ecmwose8o0","id_hxt6mnzmmwxrsmqb","id_uyfsk4l6mwxs3c08"],"hideLayerIds":["id_qgr02yp8mwold7xz","id_8s5klyp9mwwc0xjs","id_nivglhqjmww86fhf"]},{"id":"id_cv27qw6ymwonnjj6","label":"Проигрыватель","x":-172,"y":-20,"w":110,"h":110,"depth":-2,"action":"open_player","sfxType":"custom_sfx","customSfxSrc":null,"customSfxName":"","targetLayerId":"id_i4spxum2mwonlav6","targetLayerIds":["id_i4spxum2mwonlav6"],"hideLayerIds":[],"duration":4,"infinite":false,"animType":"pulse","message":"Волшебный сюрприз! ✨","showBadge":false,"batchLayerActions":{}},{"id":"id_vxark2igmwoo1i1c","label":"Снег","x":327,"y":-396,"w":95,"h":95,"depth":-2,"action":"show_layer_and_sound","sfxType":"none","customSfxSrc":"media/25_метель.mp3","customSfxName":"метель.mp3","targetLayerId":"id_i2bk73tamwonyyeb","targetLayerIds":["id_i2bk73tamwonyyeb"],"hideLayerIds":[],"duration":30,"infinite":true,"animType":"pulse","message":"Волшебный сюрприз! ✨","showBadge":false,"batchLayerActions":{}},{"id":"id_hfg80foimx0ffian","label":"Черный кот","x":650,"y":57,"w":168,"h":200,"depth":6,"action":"show_layer_and_sound","sfxType":"none","customSfxSrc":null,"customSfxName":"","targetLayerId":"id_9bejmafsmx0fdjml","targetLayerIds":["id_9bejmafsmx0fdjml"],"hideLayerIds":["id_8s5klyp9mwwc0xjs"],"duration":1.5,"infinite":false,"animType":"pulse","message":"Волшебный сюрприз! ✨","showBadge":false,"batchLayerActions":{}},{"id":"id_5rkla30mmx0fp4rv","label":"Рыжий кот","x":-119,"y":459,"w":220,"h":150,"depth":6,"action":"show_layer_and_sound","sfxType":"none","customSfxSrc":null,"customSfxName":"","targetLayerId":"id_uyfsk4l6mwxs3c08","targetLayerIds":["id_uyfsk4l6mwxs3c08"],"hideLayerIds":["id_nivglhqjmww86fhf"],"duration":1.5,"infinite":false,"animType":"pulse","message":"Волшебный сюрприз! ✨","showBadge":false,"batchLayerActions":{}},{"id":"id_e23lcsppmx0hbyir","label":"Пуньк","x":302,"y":317,"w":310,"h":430,"depth":6,"action":"show_layer_and_sound","sfxType":"custom_sfx","customSfxSrc":"media/26_2026-11-29_11-01-08_audio-extractor_net.mp3","customSfxName":"2026-11-29 11-01-08 (audio-extractor.net).mp3","targetLayerId":"id_4dp793rqmx0hayki","targetLayerIds":["id_4dp793rqmx0hayki","id_d4oaif1p_mxabgmld"],"hideLayerIds":["id_qgr02yp8mwold7xz"],"duration":8,"infinite":false,"animType":"pulse","message":"Волшебный сюрприз! ✨","showBadge":false,"batchLayerActions":{}}]};
+    const card = document.getElementById("card");
+    const stage = document.getElementById("stage");
+    const hotspotsStage = document.getElementById("hotspotsStage");
+    const popupBanner = document.getElementById("popupBanner");
+    const popupText = document.getElementById("popupText");
+    document.getElementById("closePopup").addEventListener("click", function() { popupBanner.style.display = "none"; });
+    const playerBox = document.getElementById("playerBox");
+    document.getElementById("plClose").onclick = function() { playerBox.style.display = "none"; };
+    (function() {
+      var dragEl = document.getElementById("plDragHandle");
+      var dragging = false, sx = 0, sy = 0, sl = 0, st = 0;
+      dragEl.addEventListener("pointerdown", function(e) {
+        if (e.target.closest("button")) return;
+        e.stopPropagation();
+        var cardRect = card.getBoundingClientRect();
+        var boxRect = playerBox.getBoundingClientRect();
+        sl = boxRect.left - cardRect.left;
+        st = boxRect.top - cardRect.top;
+        playerBox.style.left = sl + "px";
+        playerBox.style.top = st + "px";
+        playerBox.style.bottom = "auto";
+        playerBox.style.transform = "none";
+        sx = e.clientX; sy = e.clientY; dragging = true;
+      });
+      window.addEventListener("pointermove", function(e) {
+        if (!dragging) return;
+        var cardRect = card.getBoundingClientRect();
+        var boxRect = playerBox.getBoundingClientRect();
+        var nx = Math.max(0, Math.min(cardRect.width - boxRect.width, sl + (e.clientX - sx)));
+        var ny = Math.max(0, Math.min(cardRect.height - boxRect.height, st + (e.clientY - sy)));
+        playerBox.style.left = nx + "px";
+        playerBox.style.top = ny + "px";
+      });
+      window.addEventListener("pointerup", function() { dragging = false; });
+    })();
+    const nodes = [];
+    const layerById = new Map();
+    const layerDataById = new Map();
+    const hsNodes = [];
+    const activeAnims = new Map();
+    const activeChannels = new Map();
+    const preloadedImages = new Map();
+    const preloadedAudios = new Map();
+    function preloadExportAssets() {
+      (DATA.layers || []).forEach(function(layer) {
+        if (!layer.src || preloadedImages.has(layer.src)) return;
+        const img = new Image();
+        img.decoding = "async";
+        img.src = layer.src;
+        if (typeof img.decode === "function") { img.decode().catch(function() {}); }
+        preloadedImages.set(layer.src, img);
+      });
+      const audioSources = [];
+      if (DATA.settings && DATA.settings.customAudioSrc) audioSources.push(DATA.settings.customAudioSrc);
+      (DATA.hotspots || []).forEach(function(hs) {
+        if (hs.customSfxSrc) audioSources.push(hs.customSfxSrc);
+      });
+      audioSources.forEach(function(src) {
+        if (!src || preloadedAudios.has(src)) return;
+        const a = new Audio();
+        a.preload = "auto";
+        a.src = src;
+        try { a.load(); } catch(e) {}
+        preloadedAudios.set(src, a);
+      });
+    }
+    preloadExportAssets();
+    DATA.layers.forEach(function(layer, idx) {
+      const el = document.createElement("div");
+      el.className = "layer";
+      el.style.zIndex = idx + 1;
+      el.style.opacity = layer.opacity / 100;
+      el.style.display = layer.visible === false ? "none" : "block";
+      const img = document.createElement("img");
+      if (layer.visible !== false) {
+        img.src = layer.src;
+      }
+      img.alt = layer.name;
+      el.appendChild(img);
+      stage.appendChild(el);
+      nodes.push({ el: el, data: layer });
+      if (layer.id) { layerById.set(layer.id, el); layerDataById.set(layer.id, layer); }
+    });
+    function setExportLayerVisible(layerEl, layerData, isVisible) {
+      if (!layerEl) return;
+      const oldImg = layerEl.querySelector("img");
+      if (!isVisible) {
+        layerEl.style.display = "none";
+        if (oldImg) oldImg.removeAttribute("src");
+        return;
+      }
+      layerEl.style.display = "block";
+      if (oldImg && layerData) {
+        const freshImg = document.createElement("img");
+        freshImg.alt = layerData.name || "";
+        freshImg.src = layerData.src;
+        oldImg.replaceWith(freshImg);
+      }
+    }
+    function stopExportChannel(hsId) {
+      const ch = activeChannels.get(hsId);
+      if (!ch) return;
+      if (ch.timerId) clearTimeout(ch.timerId);
+      if (ch.audioEl) { try { ch.audioEl.pause(); ch.audioEl.currentTime = 0; } catch(e) {} }
+      if (ch.oscNodes) { ch.oscNodes.forEach(function(o) { try { o.stop(); } catch(e) {} }); }
+      if (ch.ctx) { try { ch.ctx.close(); } catch(e) {} }
+      if (Array.isArray(ch.layerItems)) {
+        ch.layerItems.forEach(function(item) { setExportLayerVisible(item.el, item.data, false); });
+      } else if (ch.layerEl) {
+        setExportLayerVisible(ch.layerEl, ch.layerData, false);
+      }
+      if (Array.isArray(ch.hiddenLayerItems)) {
+        ch.hiddenLayerItems.forEach(function(item) { setExportLayerVisible(item.el, item.data, true); });
+      }
+      activeChannels.delete(hsId);
+    }
+    function playSynthSfx(hs) {
+      if (hs.sfxType === "none") return null;
+      if (hs.sfxType === "custom_sfx" && hs.customSfxSrc) {
+        const cached = preloadedAudios.get(hs.customSfxSrc);
+        const a = cached ? cached.cloneNode(true) : new Audio(hs.customSfxSrc);
+        a.loop = Boolean(hs.infinite || (hs.action === "show_layer_and_sound" && hs.duration > 0));
+        a.volume = Math.max(0.1, (DATA.settings.audioVolume != null ? DATA.settings.audioVolume : 40) / 100);
+        a.play();
+        return { audioEl: a };
+      }
+      const AC = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AC();
+      const oscNodes = [];
+      if (hs.sfxType === "ambient_hum" || (hs.action === "show_layer_and_sound" && hs.infinite)) {
+        const freqs = hs.sfxType === "bell" ? [523.25, 783.99] : hs.sfxType === "sparkle" ? [329.63, 493.88, 739.99] : [261.63, 392.0, 493.88, 587.33];
+        freqs.forEach(function(f) {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.value = f;
+          gain.gain.value = 0.06;
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          oscNodes.push(osc);
+        });
+        return { ctx: ctx, oscNodes: oscNodes };
+      }
+      const notes = hs.sfxType === "bell" ? [1046.5, 1567.98] : hs.sfxType === "sparkle" ? [659.25, 830.61, 987.77, 1318.51] : [523.25, 659.25, 783.99, 987.77, 1174.66];
+      notes.forEach(function(freq, i) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.15, ctx.currentTime + i * 0.09);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.09 + 0.5);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(ctx.currentTime + i * 0.09);
+        osc.stop(ctx.currentTime + i * 0.09 + 0.55);
+        oscNodes.push(osc);
+      });
+      return { ctx: ctx, oscNodes: oscNodes };
+    }
+    (DATA.hotspots || []).forEach(function(hs) {
+      const el = document.createElement("div");
+      el.className = "hotspot" + (hs.showBadge ? " has-badge" : "");
+      if (hs.showBadge) {
+        const sym = hs.action === "animate_layer" ? "✨" : hs.action === "show_message" ? "💬" : hs.action === "open_player" ? "🎧" : "🎵";
+        el.innerHTML = "<span style=\"width:26px;height:26px;border-radius:999px;background:rgba(15,23,42,0.75);color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center;\">" + sym + "</span>";
+      }
+      el.addEventListener("click", function() {
+        if (hs.action === "open_player") {
+          const isOpen = playerBox.style.display === "flex";
+          playerBox.style.display = isOpen ? "none" : "flex";
+        } else if (hs.action === "toggle_bg_audio") {
+          toggleCardAudio();
+        } else if (hs.action === "play_sfx") {
+          playSynthSfx(hs);
+        } else if (hs.action === "batch_layers") {
+          const rules = hs.batchLayerActions || {};
+          Object.keys(rules).forEach(function(lid) {
+            const rule = rules[lid];
+            if (rule === "show" || rule === "hide") {
+              setExportLayerVisible(layerById.get(lid), layerDataById.get(lid), rule === "show");
+            }
+          });
+        } else if (hs.action === "show_layer_and_sound") {
+          const wasActive = activeChannels.has(hs.id);
+          if (wasActive) {
+            stopExportChannel(hs.id);
+            if (hs.infinite) return;
+          }
+          const tIds = Array.isArray(hs.targetLayerIds) ? hs.targetLayerIds : (hs.targetLayerId ? [hs.targetLayerId] : []);
+          const hIds = Array.isArray(hs.hideLayerIds) ? hs.hideLayerIds : [];
+          const layerItems = [];
+          const hiddenLayerItems = [];
+          tIds.forEach(function(lid) {
+            const targetEl = layerById.get(lid) || null;
+            const targetData = layerDataById.get(lid) || null;
+            if (targetEl) {
+              setExportLayerVisible(targetEl, targetData, true);
+              layerItems.push({ el: targetEl, data: targetData });
+            }
+          });
+          hIds.forEach(function(lid) {
+            const hideEl = layerById.get(lid) || null;
+            const hideData = layerDataById.get(lid) || null;
+            if (hideEl) {
+              setExportLayerVisible(hideEl, hideData, false);
+              hiddenLayerItems.push({ el: hideEl, data: hideData });
+            }
+          });
+          const snd = playSynthSfx(hs) || {};
+          const rec = { layerItems: layerItems, hiddenLayerItems: hiddenLayerItems, audioEl: snd.audioEl || null, ctx: snd.ctx || null, oscNodes: snd.oscNodes || null, timerId: null };
+          if (!hs.infinite) {
+            const sec = Math.max(0.5, Number(hs.duration) || 4);
+            rec.timerId = setTimeout(function() { stopExportChannel(hs.id); }, sec * 1000);
+          }
+          activeChannels.set(hs.id, rec);
+        } else if (hs.action === "animate_layer") {
+          const targetEl = layerById.get(hs.targetLayerId);
+          if (!targetEl) return;
+          ["pulse", "bounce", "wobble", "spin", "float"].forEach(function(a) { targetEl.classList.remove("anim-" + a); });
+          if (activeAnims.get(hs.targetLayerId) === hs.animType) {
+            activeAnims.delete(hs.targetLayerId);
+          } else {
+            activeAnims.set(hs.targetLayerId, hs.animType);
+            targetEl.classList.add("anim-" + hs.animType);
+          }
+        } else if (hs.action === "show_message") {
+          popupText.textContent = hs.message || hs.label || "";
+          popupBanner.style.display = "flex";
+        }
+      });
+      hotspotsStage.appendChild(el);
+      hsNodes.push({ el: el, data: hs });
+    });
+    const soundBtn = document.getElementById("soundBtn");
+    let audioPlaying = false;
+    let audioCtx = null;
+    let customAudioEl = null;
+    function toggleCardAudio() {
+      if (audioPlaying) {
+        if (customAudioEl) { customAudioEl.pause(); customAudioEl.currentTime = 0; }
+        if (audioCtx) { audioCtx.close(); audioCtx = null; }
+        audioPlaying = false;
+        soundBtn.textContent = "🔇 Включить звук";
+        return;
+      }
+      const vol = (DATA.settings.audioVolume != null ? DATA.settings.audioVolume : 40) / 100;
+      if (DATA.settings.audioSource === "custom" && DATA.settings.customAudioSrc) {
+        const cachedBg = preloadedAudios.get(DATA.settings.customAudioSrc);
+        customAudioEl = cachedBg ? cachedBg.cloneNode(true) : new Audio(DATA.settings.customAudioSrc);
+        customAudioEl.loop = true;
+        customAudioEl.volume = vol;
+        customAudioEl.play();
+      } else {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AC();
+        const bufSize = 2 * audioCtx.sampleRate;
+        const buf = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate);
+        const out = buf.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) out[i] = Math.random() * 2 - 1;
+        const noise = audioCtx.createBufferSource();
+        noise.buffer = buf;
+        noise.loop = true;
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = DATA.settings.audioSource === "rain" ? "bandpass" : "lowpass";
+        filter.frequency.value = DATA.settings.audioSource === "rain" ? 1100 : 320;
+        const gain = audioCtx.createGain();
+        gain.gain.value = vol * 0.25;
+        noise.connect(filter);
+        filter.connect(gain);
+        gain.connect(audioCtx.destination);
+        noise.start();
+      }
+      audioPlaying = true;
+      soundBtn.textContent = "🔊 Выключить звук";
+    }
+    soundBtn.addEventListener("click", toggleCardAudio);
+    let targetX = 0, targetY = 0, curX = 0, curY = 0;
+    function setPointer(clientX, clientY) {
+      const rect = card.getBoundingClientRect();
+      let nx = ((clientX - rect.left) / rect.width) * 2 - 1;
+      let ny = ((clientY - rect.top) / rect.height) * 2 - 1;
+      nx = Math.max(-1, Math.min(1, nx));
+      ny = Math.max(-1, Math.min(1, ny));
+      const sign = DATA.settings.invert ? 1 : -1;
+      targetX = nx * sign;
+      targetY = ny * sign;
+    }
+    window.addEventListener("pointermove", function(e) { setPointer(e.clientX, e.clientY); });
+    window.addEventListener("pointerleave", function() { if (DATA.settings.autoCenter) { targetX = 0; targetY = 0; } });
+    function tick() {
+      const ease = 1 - Math.pow(1 - DATA.settings.smoothness, 3);
+      curX += (targetX - curX) * ease;
+      curY += (targetY - curY) * ease;
+      const frameScale = card.getBoundingClientRect().width / DATA.settings.baseWidth || 1;
+      const nowSec = performance.now() / 1000;
+      for (let i = 0; i < nodes.length; i++) {
+        const item = nodes[i];
+        if (item.data.opacityPulse) {
+          const minOp = Math.max(0, Math.min(100, Number(item.data.opacityMin != null ? item.data.opacityMin : 25)));
+          const maxOp = Math.max(0, Math.min(100, Number(item.data.opacityMax != null ? item.data.opacityMax : 100)));
+          const dur = Math.max(0.2, Number(item.data.opacityDuration) || 3);
+          const wave = 0.5 - 0.5 * Math.cos((2 * Math.PI * nowSec) / dur);
+          item.el.style.opacity = ((minOp + (maxOp - minOp) * wave) / 100).toFixed(3);
+        }
+        const depthFactor = item.data.depth / 100;
+        const tx = (item.data.x + curX * DATA.settings.intensity * depthFactor) * frameScale;
+        const ty = (item.data.y + curY * DATA.settings.intensity * depthFactor) * frameScale;
+        const sc = (item.data.scale / 100) * frameScale;
+        item.el.style.transform = "translate3d(calc(-50% + " + tx.toFixed(2) + "px), calc(-50% + " + ty.toFixed(2) + "px), 0px) scale(" + sc.toFixed(4) + ")";
+      }
+      for (let i = 0; i < hsNodes.length; i++) {
+        const item = hsNodes[i];
+        const depthFactor = item.data.depth / 100;
+        const tx = (item.data.x + curX * DATA.settings.intensity * depthFactor) * frameScale;
+        const ty = (item.data.y + curY * DATA.settings.intensity * depthFactor) * frameScale;
+        item.el.style.width = Math.round(item.data.w * frameScale) + "px";
+        item.el.style.height = Math.round(item.data.h * frameScale) + "px";
+        item.el.style.transform = "translate3d(calc(-50% + " + tx.toFixed(2) + "px), calc(-50% + " + ty.toFixed(2) + "px), 0px)";
+      }
+      requestAnimationFrame(tick);
+    }
+    tick();
+  </script>
+</body>
+</html>
